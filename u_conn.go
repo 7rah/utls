@@ -480,6 +480,43 @@ func (c *UConn) Write(b []byte) (int, error) {
 	return n + m, c.out.setErrorLocked(err)
 }
 
+// WriteEmptyApplicationData writes a zero-length application_data record.
+func (c *UConn) WriteEmptyApplicationData() error {
+	// Interlock with Close, mirroring Write.
+	for {
+		x := c.activeCall.Load()
+		if x&1 != 0 {
+			return net.ErrClosed
+		}
+		if c.activeCall.CompareAndSwap(x, x+2) {
+			defer c.activeCall.Add(-2)
+			break
+		}
+	}
+
+	if err := c.Handshake(); err != nil {
+		return err
+	}
+
+	c.out.Lock()
+	defer c.out.Unlock()
+
+	if err := c.out.err; err != nil {
+		return err
+	}
+
+	if !c.isHandshakeComplete.Load() {
+		return alertInternalError
+	}
+
+	if c.closeNotifySent {
+		return errShutdown
+	}
+
+	_, err := c.writeRecordLockedAllowEmpty(recordTypeApplicationData, nil, true)
+	return c.out.setErrorLocked(err)
+}
+
 func (uconn *UConn) ApplyConfig() error {
 	for _, ext := range uconn.Extensions {
 		err := ext.writeToUConn(uconn)

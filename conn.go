@@ -1011,6 +1011,10 @@ var outBufPool = sync.Pool{
 // writeRecordLocked writes a TLS record with the given type and payload to the
 // connection and updates the record layer state.
 func (c *Conn) writeRecordLocked(typ recordType, data []byte) (int, error) {
+	return c.writeRecordLockedAllowEmpty(typ, data, false)
+}
+
+func (c *Conn) writeRecordLockedAllowEmpty(typ recordType, data []byte, allowEmpty bool) (int, error) {
 	if c.quic != nil {
 		if typ != recordTypeHandshake {
 			return 0, errors.New("tls: internal error: sending non-handshake message to QUIC transport")
@@ -1037,7 +1041,7 @@ func (c *Conn) writeRecordLocked(typ recordType, data []byte) (int, error) {
 	}()
 
 	var n int
-	for len(data) > 0 {
+	for firstRecord := true; len(data) > 0 || allowEmpty && firstRecord; firstRecord = false {
 		m := len(data)
 		if maxPayload := c.maxPayloadSizeForWrite(typ); m > maxPayload {
 			m = maxPayload
